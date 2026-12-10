@@ -551,7 +551,7 @@
 									<span>Kelola API Key Pribadi</span>
 								</Card.Title>
 								<Card.Description>
-									Gunakan header <code class="font-mono text-[#fda4af]">Authorization: Bearer &lt;API_KEY&gt;</code> untuk autentikasi &amp; pencatatan statistik.
+									Kirim lewat <code class="font-mono text-[#fda4af]">Authorization: Bearer &lt;API_KEY&gt;</code>, <code class="font-mono text-[#fda4af]">x-api-key</code>, atau <code class="font-mono text-[#fda4af]">?apikey=...</code>. Batas standar: <strong>1.000 request/hari</strong> (reset 00:00 WIB, tidak terakumulasi; Admin unlimited).
 								</Card.Description>
 							</div>
 
@@ -590,6 +590,7 @@
 							<div class="space-y-3 md:hidden">
 								{#each apiKeys as key (key.id)}
 									{@const revealed = Boolean(revealedKeys[key.id])}
+									{@const dailyPct = key.daily_limit ? Math.min(100, Math.round((key.daily_requests_count / key.daily_limit) * 100)) : 0}
 									<div class="rounded-xl border border-[#ff2b5e]/22 bg-[#11050a]/90 p-4 space-y-3">
 										<div class="flex items-start justify-between gap-2">
 											<div class="min-w-0">
@@ -605,6 +606,35 @@
 											<code class="block break-all font-mono text-xs text-[#fda4af]">
 												{revealed ? key.key_value : maskKey(key.key_value)}
 											</code>
+										</div>
+
+										<!-- Daily Quota Status -->
+										<div class="space-y-1.5 rounded-lg border border-white/8 bg-[#16080f] p-2.5 text-[11px]">
+											<div class="flex items-center justify-between gap-2">
+												<span class="text-[#9b808b]">Kuota Hari Ini</span>
+												{#if key.is_unlimited}
+													<span class="font-semibold text-emerald-400">∞ Unlimited (Admin)</span>
+												{:else}
+													<span class="font-mono font-semibold text-white">
+														{formatNumberId(key.daily_requests_count)} / {formatNumberId(key.daily_limit ?? 1000)}
+													</span>
+												{/if}
+											</div>
+											{#if !key.is_unlimited}
+												<div class="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+													<div
+														class="h-full rounded-full transition-all {dailyPct >= 90 ? 'bg-rose-500' : 'bg-[#ff2b5e]'}"
+														style:width="{dailyPct}%"
+													></div>
+												</div>
+												<p class="text-[10px] text-[#7c646e]">
+													Sisa {formatNumberId(key.daily_remaining ?? 0)} request • Reset 00:00 WIB
+												</p>
+											{:else}
+												<p class="text-[10px] text-[#7c646e]">
+													Terpakai hari ini: {formatNumberId(key.daily_requests_count)} request
+												</p>
+											{/if}
 										</div>
 
 										<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9b808b]">
@@ -660,8 +690,9 @@
 										<Table.Row>
 											<Table.Head>Nama</Table.Head>
 											<Table.Head>API Key</Table.Head>
-											<Table.Head>Hits</Table.Head>
-											<Table.Head>Dibuat / Terakhir Dipakai</Table.Head>
+											<Table.Head>Kuota Harian</Table.Head>
+											<Table.Head>Total Hits</Table.Head>
+											<Table.Head>Dibuat / Dipakai</Table.Head>
 											<Table.Head>Status</Table.Head>
 											<Table.Head class="text-right">Aksi</Table.Head>
 										</Table.Row>
@@ -669,14 +700,36 @@
 									<Table.Body>
 										{#each apiKeys as key (key.id)}
 											{@const revealed = Boolean(revealedKeys[key.id])}
+											{@const dailyPct = key.daily_limit ? Math.min(100, Math.round((key.daily_requests_count / key.daily_limit) * 100)) : 0}
 											<Table.Row>
 												<Table.Cell class="font-semibold text-white">
 													{key.name}
 												</Table.Cell>
-												<Table.Cell class="max-w-[280px]">
+												<Table.Cell class="max-w-[240px]">
 													<code class="break-all font-mono text-xs text-[#fda4af]">
 														{revealed ? key.key_value : maskKey(key.key_value)}
 													</code>
+												</Table.Cell>
+												<Table.Cell class="min-w-[150px]">
+													{#if key.is_unlimited}
+														<span class="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-400">
+															∞ Unlimited
+														</span>
+														<div class="mt-0.5 text-[10px] text-[#7c646e]">
+															Hari ini: {formatNumberId(key.daily_requests_count)}
+														</div>
+													{:else}
+														<div class="font-mono text-xs text-white">
+															{formatNumberId(key.daily_requests_count)} / {formatNumberId(key.daily_limit ?? 1000)}
+														</div>
+														<div class="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-white/10">
+															<div
+																class="h-full rounded-full {dailyPct >= 90 ? 'bg-rose-500' : 'bg-[#ff2b5e]'}"
+																style:width="{dailyPct}%"
+															></div>
+														</div>
+														<div class="mt-0.5 text-[10px] text-[#7c646e]">Reset 00:00 WIB</div>
+													{/if}
 												</Table.Cell>
 												<Table.Cell class="font-mono text-xs text-white">
 													{formatNumberId(key.requests_count)}

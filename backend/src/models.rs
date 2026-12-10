@@ -123,6 +123,11 @@ pub struct ApiKeyRecord {
     pub key_value: String,
     pub status: String,
     pub requests_count: i64,
+    pub daily_requests_count: i64,
+    pub daily_limit: Option<i64>,
+    pub daily_remaining: Option<i64>,
+    pub daily_reset_at: String,
+    pub is_unlimited: bool,
     pub created_at: String,
     pub last_used_at: Option<String>,
 }

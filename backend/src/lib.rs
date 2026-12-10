@@ -7,12 +7,12 @@ pub mod system;
 #[path = "lib/tiktok.rs"]
 pub mod tiktok;
 
-use auth::{current_user, extract_bearer};
+use auth::{RequestActor, current_user, extract_api_key};
 use axum::{
     Router,
     body::{Body, HttpBody},
     extract::{Request, State},
-    http::{HeaderValue, Method, header},
+    http::{HeaderName, HeaderValue, Method, header},
     middleware::{self, Next},
     response::Response,
 };
@@ -62,10 +62,20 @@ pub fn build_app(state: Arc<AppState>) -> Router {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::ACCEPT])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            header::ACCEPT,
+            HeaderName::from_static("x-api-key"),
+        ])
+        .expose_headers([
+            HeaderName::from_static("x-ratelimit-limit"),
+            HeaderName::from_static("x-ratelimit-remaining"),
+            HeaderName::from_static("x-ratelimit-reset"),
+        ])
         .allow_credentials(true);
 
-    routes::build_router()
+    routes::build_router(state.clone())
         .nest_service("/_app", ServeDir::new(frontend_dist.join("_app")))
         .nest_service(
             "/images",
@@ -83,6 +93,10 @@ pub fn build_app(state: Arc<AppState>) -> Router {
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+fn is_quota_enforced_path(path: &str) -> bool {
+    path.starts_with("/api/downloader/")
 }
 
 async fn log_api_requests(
@@ -103,11 +117,13 @@ async fn log_api_requests(
         || path.starts_with("/api/downloader/"))
         && !path.starts_with("/api/admin/overview");
 
-    let username = if should_log {
-        if let Some(bearer) = extract_bearer(req.headers()) {
+    // Quota-enforced feature routes validate & increment API Key hits atomically inside
+    // `require_api_key_middleware` and attach `RequestActor` on the response (avoiding double-count).
+    let pre_username = if should_log && !is_quota_enforced_path(&path) {
+        if let Some(api_key) = extract_api_key(req.headers(), req.uri().query()) {
             state
                 .db
-                .touch_api_key(&bearer)
+                .touch_api_key(&api_key)
                 .await
                 .unwrap_or_else(|| "invalid_key".to_string())
         } else if let Some(user) = current_user(&state, req.headers()).await {
@@ -124,6 +140,19 @@ async fn log_api_requests(
     let duration_ms = started.elapsed().as_millis();
 
     if should_log {
+        let username = response
+            .extensions()
+            .get::<RequestActor>()
+            .map(|a| a.0.clone())
+            .filter(|u| !u.is_empty())
+            .unwrap_or_else(|| {
+                if pre_username.is_empty() {
+                    "guest".to_string()
+                } else {
+                    pre_username
+                }
+            });
+
         let status_code = response.status().as_u16();
         let bytes = response
             .headers()

@@ -281,8 +281,17 @@
 					</div>
 
 					<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9b808b]">
-						<span>Hits: <strong class="font-mono text-white">{formatNumberId(k.requests_count)}</strong></span>
-						<span>Dibuat: {formatDateTimeId(k.created_at)}</span>
+						<span>
+							Kuota Hari Ini:
+							{#if k.is_unlimited}
+								<strong class="text-emerald-400">∞ Unlimited</strong>
+							{:else}
+								<strong class="font-mono text-white">
+									{formatNumberId(k.daily_requests_count)} / {formatNumberId(k.daily_limit ?? 1000)}
+								</strong>
+							{/if}
+						</span>
+						<span>Total Hits: <strong class="font-mono text-white">{formatNumberId(k.requests_count)}</strong></span>
 					</div>
 
 					<div class="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
@@ -310,9 +319,10 @@
 						<Table.Head>Pemilik</Table.Head>
 						<Table.Head>Nama Key</Table.Head>
 						<Table.Head>Token API Key</Table.Head>
-						<Table.Head class="text-right">Hits</Table.Head>
+						<Table.Head>Kuota Harian</Table.Head>
+						<Table.Head class="text-right">Total Hits</Table.Head>
 						<Table.Head>Status</Table.Head>
-						<Table.Head>Dibuat / Terakhir Dipakai</Table.Head>
+						<Table.Head>Dibuat / Dipakai</Table.Head>
 						<Table.Head class="text-right">Aksi</Table.Head>
 					</Table.Row>
 				</Table.Header>
@@ -331,7 +341,7 @@
 								<p class="font-mono text-[10px] text-[#8f727e]">Key #{k.id}</p>
 							</Table.Cell>
 							<Table.Cell>
-								<div class="inline-flex max-w-[280px] items-center gap-1.5 rounded-lg border border-white/10 bg-[#12050a] px-2.5 py-1">
+								<div class="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-white/10 bg-[#12050a] px-2.5 py-1">
 									<code class="truncate font-mono text-xs text-[#fda4af]" title={revealed ? k.key_value : 'Tersamar'}>
 										{revealed ? k.key_value : maskKey(k.key_value)}
 									</code>
@@ -360,6 +370,21 @@
 										{/if}
 									</button>
 								</div>
+							</Table.Cell>
+							<Table.Cell class="whitespace-nowrap">
+								{#if k.is_unlimited}
+									<span class="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-400">
+										∞ Unlimited
+									</span>
+									<p class="mt-0.5 font-mono text-[10px] text-[#7c646e]">
+										Hari ini: {formatNumberId(k.daily_requests_count)}
+									</p>
+								{:else}
+									<p class="font-mono text-xs font-semibold text-white">
+										{formatNumberId(k.daily_requests_count)} / {formatNumberId(k.daily_limit ?? 1000)}
+									</p>
+									<p class="text-[10px] text-[#7c646e]">Reset 00:00 WIB</p>
+								{/if}
 							</Table.Cell>
 							<Table.Cell class="text-right font-mono text-xs font-semibold text-white">
 								{formatNumberId(k.requests_count)}

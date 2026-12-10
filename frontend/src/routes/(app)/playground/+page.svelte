@@ -118,6 +118,26 @@
 		reqPath = ep.path;
 		const built = buildRowsFromEndpoint(ep);
 		reqParams = built.params;
+		const activeKey = session.apiKeys.find((k) => k.status === 'active');
+		if (ep.auth_required && activeKey) {
+			const authIdx = built.headers.findIndex(
+				(h) => h.key.trim().toLowerCase() === 'authorization'
+			);
+			if (authIdx >= 0) {
+				built.headers[authIdx] = {
+					...built.headers[authIdx],
+					value: `Bearer ${activeKey.key_value}`,
+					enabled: true
+				};
+			} else {
+				built.headers.push({
+					id: makeRowId('hdr'),
+					key: 'Authorization',
+					value: `Bearer ${activeKey.key_value}`,
+					enabled: true
+				});
+			}
+		}
 		reqHeaders = built.headers;
 		reqBody = ep.request_body?.trim() ? ep.request_body : '';
 		sendError = null;

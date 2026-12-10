@@ -1134,3 +1134,218 @@ async fn user_profile_api_keys_and_request_logging() {
     assert_eq!(cl_by_id["data"]["id"], 1);
     assert_eq!(cl_by_id["data"]["status"], "published");
 }
+
+#[tokio::test]
+async fn api_key_auth_daily_quota_reset_and_admin_unlimited() {
+    let dir = TempTestDir::new("api_key_quota");
+    let (app, state) = setup_app(&dir, false).await;
+
+    // 1. Missing API key on /api/downloader/tiktok -> 401
+    let (st, _, body) = send_json(&app, Method::GET, "/api/downloader/tiktok", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["success"], false);
+
+    // 2. Invalid API key -> 401
+    let (st, _, body) = send_json(
+        &app,
+        Method::GET,
+        "/api/downloader/tiktok?apikey=dxd_live_invalid_key",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["success"], false);
+
+    // 3. Public /api/stats still works WITHOUT API key
+    let (st, _, stats_body) = send_json(&app, Method::GET, "/api/stats", None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(stats_body["status"], true);
+
+    // 4. Register regular user -> gets default API key (non-admin -> 1000/day limit)
+    let (st, reg_headers, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/auth/register",
+        None,
+        Some(json!({
+            "username": "kiba",
+            "email": "kiba@dxd.local",
+            "password": "swordpassword",
+            "display_name": "Yuuto Kiba"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let user_cookie = extract_session_cookie(&reg_headers).unwrap();
+
+    let (st, _, keys_json) =
+        send_json(&app, Method::GET, "/api/keys", Some(&user_cookie), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let user_key_id = keys_json["data"][0]["id"].as_i64().unwrap();
+    let user_key = keys_json["data"][0]["key_value"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(keys_json["data"][0]["daily_limit"], 1000);
+    assert_eq!(keys_json["data"][0]["daily_remaining"], 1000);
+    assert_eq!(keys_json["data"][0]["is_unlimited"], false);
+
+    // 5. All 3 auth transports work and consume EXACTLY 1 hit each (reaching 400 missing URL after auth passes)
+    // 5a. Authorization: Bearer <key>
+    let req1 = Request::builder()
+        .method(Method::GET)
+        .uri("/api/downloader/tiktok")
+        .header(header::AUTHORIZATION, format!("Bearer {user_key}"))
+        .body(Body::empty())
+        .unwrap();
+    let resp1 = app.clone().oneshot(req1).await.unwrap();
+    assert_eq!(resp1.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(resp1.headers().get("x-ratelimit-limit").unwrap(), "1000");
+    assert_eq!(resp1.headers().get("x-ratelimit-remaining").unwrap(), "999");
+
+    // 5b. x-api-key header
+    let req2 = Request::builder()
+        .method(Method::POST)
+        .uri("/api/downloader/tiktok")
+        .header("x-api-key", &user_key)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"url":""}"#))
+        .unwrap();
+    let resp2 = app.clone().oneshot(req2).await.unwrap();
+    assert_eq!(resp2.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(resp2.headers().get("x-ratelimit-remaining").unwrap(), "998");
+
+    // 5c. Query ?apikey=<key>
+    let req3 = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/downloader/tiktok?apikey={user_key}"))
+        .body(Body::empty())
+        .unwrap();
+    let resp3 = app.clone().oneshot(req3).await.unwrap();
+    assert_eq!(resp3.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(resp3.headers().get("x-ratelimit-remaining").unwrap(), "997");
+
+    // Verify zero double-counting: total requests_count == 3 and daily_requests_count == 3
+    let (st, _, keys_after_3) =
+        send_json(&app, Method::GET, "/api/keys", Some(&user_cookie), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(keys_after_3["data"][0]["requests_count"], 3);
+    assert_eq!(keys_after_3["data"][0]["daily_requests_count"], 3);
+    assert_eq!(keys_after_3["data"][0]["daily_remaining"], 997);
+
+    // 6. Hard cap at 1000/day: set daily_requests_count = 999 for today -> 1000th passes, 1001st returns 429
+    let (today_wib, _) = api_rust_stats::db::current_quota_day_wib();
+    sqlx::query(
+        "UPDATE api_keys SET daily_requests_count = 999, daily_reset_date = ?1 WHERE id = ?2",
+    )
+    .bind(&today_wib)
+    .bind(user_key_id)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+
+    let req_1000 = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/downloader/tiktok?apikey={user_key}"))
+        .body(Body::empty())
+        .unwrap();
+    let resp_1000 = app.clone().oneshot(req_1000).await.unwrap();
+    assert_eq!(resp_1000.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        resp_1000.headers().get("x-ratelimit-remaining").unwrap(),
+        "0"
+    );
+
+    let req_1001 = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/downloader/tiktok?apikey={user_key}"))
+        .body(Body::empty())
+        .unwrap();
+    let resp_1001 = app.clone().oneshot(req_1001).await.unwrap();
+    assert_eq!(resp_1001.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        resp_1001.headers().get("x-ratelimit-remaining").unwrap(),
+        "0"
+    );
+    let body_429_bytes = resp_1001
+        .into_body()
+        .collect()
+        .await
+        .expect("collect 429 body")
+        .to_bytes();
+    let body_429: Value = serde_json::from_slice(&body_429_bytes).unwrap();
+    assert_eq!(body_429["success"], false);
+    assert_eq!(body_429["limit"], 1000);
+    assert_eq!(body_429["used"], 1000);
+    assert_eq!(body_429["remaining"], 0);
+
+    // 7. Daily reset at 00:00 WIB (non-stackable!): simulate yesterday with 400 used -> today resets to 0/1000 (NEVER 1600!)
+    sqlx::query(
+        "UPDATE api_keys SET daily_requests_count = 400, daily_reset_date = '2020-01-01' WHERE id = ?1",
+    )
+    .bind(user_key_id)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+
+    let (st, _, keys_new_day) =
+        send_json(&app, Method::GET, "/api/keys", Some(&user_cookie), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(keys_new_day["data"][0]["daily_requests_count"], 0);
+    assert_eq!(keys_new_day["data"][0]["daily_remaining"], 1000);
+
+    let req_after_reset = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/downloader/tiktok?apikey={user_key}"))
+        .body(Body::empty())
+        .unwrap();
+    let resp_after_reset = app.clone().oneshot(req_after_reset).await.unwrap();
+    assert_eq!(resp_after_reset.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        resp_after_reset
+            .headers()
+            .get("x-ratelimit-remaining")
+            .unwrap(),
+        "999"
+    );
+
+    // 8. Admin key is UNLIMITED even when daily_requests_count > 5000
+    let (admin_cookie, _) = login_cookie(&app, "admin", "admin123").await;
+    let (st, _, adm_keys) =
+        send_json(&app, Method::GET, "/api/keys", Some(&admin_cookie), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let admin_key_id = adm_keys["data"][0]["id"].as_i64().unwrap();
+    let admin_key = adm_keys["data"][0]["key_value"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(adm_keys["data"][0]["is_unlimited"], true);
+    assert!(adm_keys["data"][0]["daily_limit"].is_null());
+
+    sqlx::query(
+        "UPDATE api_keys SET daily_requests_count = 5000, daily_reset_date = ?1 WHERE id = ?2",
+    )
+    .bind(&today_wib)
+    .bind(admin_key_id)
+    .execute(state.db.pool())
+    .await
+    .unwrap();
+
+    let req_admin = Request::builder()
+        .method(Method::GET)
+        .uri("/api/downloader/tiktok")
+        .header("x-api-key", &admin_key)
+        .body(Body::empty())
+        .unwrap();
+    let resp_admin = app.clone().oneshot(req_admin).await.unwrap();
+    assert_eq!(resp_admin.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        resp_admin.headers().get("x-ratelimit-limit").unwrap(),
+        "unlimited"
+    );
+    assert_eq!(
+        resp_admin.headers().get("x-ratelimit-remaining").unwrap(),
+        "unlimited"
+    );
+}

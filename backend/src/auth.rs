@@ -1,15 +1,23 @@
 use crate::AppState;
+use crate::db::ApiKeyQuotaCheck;
 use crate::models::{ForgotPasswordPayload, LoginPayload, RegisterPayload, UserPublic};
 use axum::{
     Json,
-    extract::State,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
-    response::IntoResponse,
+    body::Body,
+    extract::{Request, State},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
+    middleware::Next,
+    response::{IntoResponse, Response},
 };
 use serde_json::json;
 use std::sync::Arc;
 
 pub const SESSION_COOKIE: &str = "dxd_session";
+
+/// Response extension attached by `require_api_key_middleware` so outer request logging
+/// records the exact authenticated username without double-counting API Key quota hits.
+#[derive(Clone, Debug)]
+pub struct RequestActor(pub String);
 
 pub fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     let cookie_header = headers.get(header::COOKIE)?.to_str().ok()?;
@@ -35,6 +43,151 @@ pub fn extract_bearer(headers: &HeaderMap) -> Option<String> {
         None
     } else {
         Some(trimmed.to_string())
+    }
+}
+
+/// Extracts an API key from (in priority order):
+/// 1. `Authorization: Bearer <API_KEY>`
+/// 2. `x-api-key: <API_KEY>`
+/// 3. Query string `?apikey=<API_KEY>` or `?api_key=<API_KEY>`
+pub fn extract_api_key(headers: &HeaderMap, raw_query: Option<&str>) -> Option<String> {
+    if let Some(bearer) = extract_bearer(headers) {
+        return Some(bearer);
+    }
+
+    if let Some(header_key) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
+        let trimmed = header_key.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+
+    if let Some(query) = raw_query {
+        for pair in query.split('&') {
+            if let Some((k, v)) = pair.split_once('=')
+                && (k.eq_ignore_ascii_case("apikey") || k.eq_ignore_ascii_case("api_key"))
+            {
+                let decoded = reqwest::Url::parse(&format!("http://localhost/?v={v}"))
+                    .ok()
+                    .and_then(|u| u.query_pairs().next().map(|(_, val)| val.into_owned()))
+                    .unwrap_or_else(|| v.to_string());
+                let trimmed = decoded.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+
+    None
+}
+
+/// Reusable middleware protecting REST API feature endpoints with mandatory API Key
+/// authentication and daily rate-limiting (1000 req/day non-stackable reset at 00:00 WIB;
+/// Administrator keys are unlimited).
+pub async fn require_api_key_middleware(
+    State(state): State<Arc<AppState>>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    let Some(api_key) = extract_api_key(req.headers(), req.uri().query()) else {
+        let mut resp = (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({
+                "success": false,
+                "message": "API Key diperlukan. Sertakan header Authorization: Bearer <API_KEY>, header x-api-key, atau parameter query ?apikey=<API_KEY>."
+            })),
+        )
+            .into_response();
+        resp.extensions_mut()
+            .insert(RequestActor("guest".to_string()));
+        return resp;
+    };
+
+    match state.db.consume_api_key_quota(&api_key).await {
+        ApiKeyQuotaCheck::Invalid => {
+            let mut resp = (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({
+                    "success": false,
+                    "message": "API Key tidak valid atau akun/key sedang dinonaktifkan."
+                })),
+            )
+                .into_response();
+            resp.extensions_mut()
+                .insert(RequestActor("invalid_key".to_string()));
+            resp
+        }
+        ApiKeyQuotaCheck::LimitExceeded {
+            username,
+            limit,
+            used,
+            reset_at,
+        } => {
+            let mut resp = (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({
+                    "success": false,
+                    "message": format!("Batas harian {limit} request API Key telah tercapai. Kuota akan direset otomatis pukul 00:00 WIB."),
+                    "limit": limit,
+                    "used": used,
+                    "remaining": 0,
+                    "reset_at": reset_at
+                })),
+            )
+                .into_response();
+            attach_rate_limit_headers(resp.headers_mut(), false, Some(limit), Some(0), &reset_at);
+            resp.extensions_mut().insert(RequestActor(username));
+            resp
+        }
+        ApiKeyQuotaCheck::Allowed {
+            username,
+            is_unlimited,
+            limit,
+            used: _,
+            remaining,
+            reset_at,
+        } => {
+            let mut resp = next.run(req).await;
+            attach_rate_limit_headers(
+                resp.headers_mut(),
+                is_unlimited,
+                limit,
+                remaining,
+                &reset_at,
+            );
+            resp.extensions_mut().insert(RequestActor(username));
+            resp
+        }
+    }
+}
+
+fn attach_rate_limit_headers(
+    headers: &mut HeaderMap,
+    is_unlimited: bool,
+    limit: Option<i64>,
+    remaining: Option<i64>,
+    reset_at: &str,
+) {
+    let limit_val = if is_unlimited {
+        "unlimited".to_string()
+    } else {
+        limit.unwrap_or(1000).to_string()
+    };
+    let rem_val = if is_unlimited {
+        "unlimited".to_string()
+    } else {
+        remaining.unwrap_or(0).to_string()
+    };
+
+    if let Ok(v) = HeaderValue::from_str(&limit_val) {
+        headers.insert(HeaderName::from_static("x-ratelimit-limit"), v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&rem_val) {
+        headers.insert(HeaderName::from_static("x-ratelimit-remaining"), v);
+    }
+    if let Ok(v) = HeaderValue::from_str(reset_at) {
+        headers.insert(HeaderName::from_static("x-ratelimit-reset"), v);
     }
 }
 

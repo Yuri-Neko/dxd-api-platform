@@ -188,10 +188,17 @@ Auth legend:
 
 ### 4.4b Downloader (`routes/downloader/tiktok.rs` & `lib/tiktok.rs`)
 
+> **Wajib API Key + Kuota Harian**: Semua route di bawah `/api/downloader/*` dilindungi `require_api_key_middleware`. API Key dapat dikirim melalui salah satu dari:
+> 1. Header `Authorization: Bearer <API_KEY>`
+> 2. Header `x-api-key: <API_KEY>`
+> 3. Query `?apikey=<API_KEY>` (atau `?api_key=<API_KEY>`)
+>
+> **Limitasi**: User biasa dibatasi **1.000 request/hari** (tetap, tidak terakumulasi, reset otomatis pukul **00:00 WIB / UTC+7**). Role **`admin`** berstatus **unlimited**. Setiap respons menyertakan header `X-RateLimit-Limit`, `X-RateLimit-Remaining`, dan `X-RateLimit-Reset`.
+
 | Method | Path | Auth | Query / Body | Exact Response Shape |
 |---|---|---|---|---|
-| `GET` | `/api/downloader/tiktok` | Public | Query: `?url=<TikTok URL>` | `200` `{ success: true, post_id, data: { metadata: { stats: { likeCount, playCount, commentCount, shareCount }, title, description, hashtags, locationCreated, suggestedWords }, download: { video: string[], audio?: string, photo?: string[] } }, timestamp }`<br>`400`/`500` `{ success: false, message }` |
-| `POST` | `/api/downloader/tiktok` | Public | Body: `{ url: "<TikTok URL>" }` | Same JSON shape as `GET /api/downloader/tiktok` |
+| `GET` | `/api/downloader/tiktok` | **API Key** | Query: `?url=<TikTok URL>` (+ optional `&apikey=`) | `200` `{ success: true, post_id, data: { metadata: { stats: { likeCount, playCount, commentCount, shareCount }, title, description, hashtags, locationCreated, suggestedWords }, download: { video: string[], audio?: string, photo?: string[] } }, timestamp }`<br>`401` / `429` / `400` / `500` `{ success: false, message, ... }` |
+| `POST` | `/api/downloader/tiktok` | **API Key** | Body: `{ url: "<TikTok URL>" }` | Same JSON shape as `GET /api/downloader/tiktok` |
 
 ### 4.5 Admin Management (`routes/admin/`)
 

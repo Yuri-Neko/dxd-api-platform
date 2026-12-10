@@ -10,7 +10,7 @@ use argon2::{
     Argon2,
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
 };
-use chrono::{Duration, Utc};
+use chrono::{Duration, FixedOffset, Utc};
 use rand::Rng;
 use serde_json::{Value, json};
 use sqlx::{
@@ -20,6 +20,41 @@ use sqlx::{
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration as StdDuration;
+
+/// Fixed daily request cap per API Key for non-admin users.
+/// Non-stackable: resets cleanly to 0 every day at 00:00 WIB (UTC+7).
+pub const DAILY_API_KEY_LIMIT: i64 = 1000;
+
+/// Returns `(today_ymd_wib, next_midnight_wib_rfc3339)`.
+pub fn current_quota_day_wib() -> (String, String) {
+    let wib = FixedOffset::east_opt(7 * 3600).expect("valid WIB offset");
+    let now_wib = Utc::now().with_timezone(&wib);
+    let today = now_wib.format("%Y-%m-%d").to_string();
+    let tomorrow = (now_wib.date_naive() + Duration::days(1))
+        .format("%Y-%m-%d")
+        .to_string();
+    let next_reset = format!("{tomorrow}T00:00:00+07:00");
+    (today, next_reset)
+}
+
+#[derive(Debug, Clone)]
+pub enum ApiKeyQuotaCheck {
+    Invalid,
+    LimitExceeded {
+        username: String,
+        limit: i64,
+        used: i64,
+        reset_at: String,
+    },
+    Allowed {
+        username: String,
+        is_unlimited: bool,
+        limit: Option<i64>,
+        used: i64,
+        remaining: Option<i64>,
+        reset_at: String,
+    },
+}
 
 #[derive(Clone)]
 pub struct Database {
@@ -203,6 +238,25 @@ impl Database {
             .execute(&self.pool)
             .await
             .map_err(|e| format!("Gagal menambah kolom changelogs.status: {e}"))?;
+        }
+
+        // Idempotent column additions on existing `api_keys` table for daily 1000-req quota (reset 00:00 WIB)
+        let key_cols = self.table_columns("api_keys").await?;
+        if !key_cols.contains("daily_requests_count") {
+            sqlx::query(
+                "ALTER TABLE api_keys ADD COLUMN daily_requests_count INTEGER NOT NULL DEFAULT 0",
+            )
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Gagal menambah kolom api_keys.daily_requests_count: {e}"))?;
+        }
+        if !key_cols.contains("daily_reset_date") {
+            sqlx::query(
+                "ALTER TABLE api_keys ADD COLUMN daily_reset_date TEXT NOT NULL DEFAULT ''",
+            )
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Gagal menambah kolom api_keys.daily_reset_date: {e}"))?;
         }
 
         Ok(())
@@ -710,7 +764,8 @@ impl Database {
 
     pub async fn list_user_keys(&self, user_id: i64) -> Vec<ApiKeyRecord> {
         let rows = sqlx::query(
-            "SELECT k.id, k.user_id, u.username, k.name, k.key_value, k.status, k.requests_count, k.created_at, k.last_used_at
+            "SELECT k.id, k.user_id, u.username, u.role AS user_role, k.name, k.key_value, k.status,
+                    k.requests_count, k.daily_requests_count, k.daily_reset_date, k.created_at, k.last_used_at
              FROM api_keys k
              JOIN users u ON u.id = k.user_id
              WHERE k.user_id = ?1
@@ -726,7 +781,8 @@ impl Database {
 
     pub async fn list_all_keys(&self) -> Vec<ApiKeyRecord> {
         let rows = sqlx::query(
-            "SELECT k.id, k.user_id, u.username, k.name, k.key_value, k.status, k.requests_count, k.created_at, k.last_used_at
+            "SELECT k.id, k.user_id, u.username, u.role AS user_role, k.name, k.key_value, k.status,
+                    k.requests_count, k.daily_requests_count, k.daily_reset_date, k.created_at, k.last_used_at
              FROM api_keys k
              JOIN users u ON u.id = k.user_id
              ORDER BY k.id DESC",
@@ -745,24 +801,36 @@ impl Database {
         }
         let key_val = generate_api_key();
         let now = Utc::now().to_rfc3339();
+        let (today, reset_at) = current_quota_day_wib();
         let res = sqlx::query(
-            "INSERT INTO api_keys (user_id, name, key_value, status, requests_count, created_at)
-             VALUES (?1, ?2, ?3, 'active', 0, ?4)",
+            "INSERT INTO api_keys (user_id, name, key_value, status, requests_count, daily_requests_count, daily_reset_date, created_at)
+             VALUES (?1, ?2, ?3, 'active', 0, 0, ?4, ?5)",
         )
         .bind(user_id)
         .bind(clean_name)
         .bind(&key_val)
+        .bind(&today)
         .bind(&now)
         .execute(&self.pool)
         .await
         .map_err(|e| format!("Gagal membuat API key: {e}"))?;
 
         let id = res.last_insert_rowid();
-        let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = ?1")
+        let owner = sqlx::query("SELECT username, role FROM users WHERE id = ?1")
             .bind(user_id)
-            .fetch_one(&self.pool)
+            .fetch_optional(&self.pool)
             .await
-            .unwrap_or_else(|_| "unknown".to_string());
+            .ok()
+            .flatten();
+        let username = owner
+            .as_ref()
+            .and_then(|r| r.try_get::<String, _>("username").ok())
+            .unwrap_or_else(|| "unknown".to_string());
+        let is_unlimited = owner
+            .as_ref()
+            .and_then(|r| r.try_get::<String, _>("role").ok())
+            .map(|role| role == "admin")
+            .unwrap_or(false);
 
         Ok(ApiKeyRecord {
             id,
@@ -772,6 +840,19 @@ impl Database {
             key_value: key_val,
             status: "active".to_string(),
             requests_count: 0,
+            daily_requests_count: 0,
+            daily_limit: if is_unlimited {
+                None
+            } else {
+                Some(DAILY_API_KEY_LIMIT)
+            },
+            daily_remaining: if is_unlimited {
+                None
+            } else {
+                Some(DAILY_API_KEY_LIMIT)
+            },
+            daily_reset_at: reset_at,
+            is_unlimited,
             created_at: now,
             last_used_at: None,
         })
@@ -817,11 +898,125 @@ impl Database {
         Ok(())
     }
 
+    /// Validates an active API Key and atomically consumes 1 request from its daily quota.
+    /// - Non-admin keys have a fixed cap of 1000 requests/day (non-stackable; resets to 0 at 00:00 WIB).
+    /// - Admin keys have unlimited requests (still tracked in `requests_count` and `daily_requests_count`).
+    pub async fn consume_api_key_quota(&self, key_value: &str) -> ApiKeyQuotaCheck {
+        let now = Utc::now().to_rfc3339();
+        let (today, reset_at) = current_quota_day_wib();
+
+        let row = sqlx::query(
+            "SELECT k.id, u.username, u.role, u.status AS user_status, k.status AS key_status
+             FROM api_keys k
+             JOIN users u ON u.id = k.user_id
+             WHERE k.key_value = ?1",
+        )
+        .bind(key_value)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+
+        let Some(row) = row else {
+            return ApiKeyQuotaCheck::Invalid;
+        };
+
+        let key_id: i64 = match row.try_get("id") {
+            Ok(v) => v,
+            Err(_) => return ApiKeyQuotaCheck::Invalid,
+        };
+        let username: String = row.try_get("username").unwrap_or_default();
+        let role: String = row.try_get("role").unwrap_or_default();
+        let user_status: String = row.try_get("user_status").unwrap_or_default();
+        let key_status: String = row.try_get("key_status").unwrap_or_default();
+
+        if key_status != "active" || user_status != "active" {
+            return ApiKeyQuotaCheck::Invalid;
+        }
+
+        if role == "admin" {
+            let _ = sqlx::query(
+                "UPDATE api_keys
+                 SET requests_count = requests_count + 1,
+                     daily_requests_count = CASE WHEN daily_reset_date = ?1 THEN daily_requests_count + 1 ELSE 1 END,
+                     daily_reset_date = ?1,
+                     last_used_at = ?2
+                 WHERE id = ?3",
+            )
+            .bind(&today)
+            .bind(&now)
+            .bind(key_id)
+            .execute(&self.pool)
+            .await;
+
+            let used: i64 =
+                sqlx::query_scalar("SELECT daily_requests_count FROM api_keys WHERE id = ?1")
+                    .bind(key_id)
+                    .fetch_one(&self.pool)
+                    .await
+                    .unwrap_or(1);
+
+            return ApiKeyQuotaCheck::Allowed {
+                username,
+                is_unlimited: true,
+                limit: None,
+                used,
+                remaining: None,
+                reset_at,
+            };
+        }
+
+        // Atomic check-and-increment for regular users (hard cap 1000/day, zero rollover at 00:00 WIB)
+        let updated = sqlx::query(
+            "UPDATE api_keys
+             SET requests_count = requests_count + 1,
+                 daily_requests_count = CASE WHEN daily_reset_date = ?1 THEN daily_requests_count + 1 ELSE 1 END,
+                 daily_reset_date = ?1,
+                 last_used_at = ?2
+             WHERE id = ?3
+               AND status = 'active'
+               AND (daily_reset_date != ?1 OR daily_requests_count < ?4)",
+        )
+        .bind(&today)
+        .bind(&now)
+        .bind(key_id)
+        .bind(DAILY_API_KEY_LIMIT)
+        .execute(&self.pool)
+        .await;
+
+        let rows_affected = updated.map(|r| r.rows_affected()).unwrap_or(0);
+        if rows_affected == 0 {
+            return ApiKeyQuotaCheck::LimitExceeded {
+                username,
+                limit: DAILY_API_KEY_LIMIT,
+                used: DAILY_API_KEY_LIMIT,
+                reset_at,
+            };
+        }
+
+        let used: i64 =
+            sqlx::query_scalar("SELECT daily_requests_count FROM api_keys WHERE id = ?1")
+                .bind(key_id)
+                .fetch_one(&self.pool)
+                .await
+                .unwrap_or(1);
+        let remaining = (DAILY_API_KEY_LIMIT - used).max(0);
+
+        ApiKeyQuotaCheck::Allowed {
+            username,
+            is_unlimited: false,
+            limit: Some(DAILY_API_KEY_LIMIT),
+            used,
+            remaining: Some(remaining),
+            reset_at,
+        }
+    }
+
     pub async fn touch_api_key(&self, bearer_token: &str) -> Option<String> {
         let now = Utc::now().to_rfc3339();
         let row = sqlx::query(
             "SELECT k.id, u.username FROM api_keys k JOIN users u ON u.id = k.user_id
-             WHERE k.key_value = ?1 AND k.status = 'active'",
+             WHERE k.key_value = ?1 AND k.status = 'active' AND u.status = 'active'",
         )
         .bind(bearer_token)
         .fetch_optional(&self.pool)
@@ -1779,6 +1974,19 @@ fn map_changelog(r: &SqliteRow) -> Result<ChangelogRecord, sqlx::Error> {
 }
 
 fn map_api_key(r: &SqliteRow) -> Result<ApiKeyRecord, sqlx::Error> {
+    let (today, reset_at) = current_quota_day_wib();
+    let user_role: String = r
+        .try_get("user_role")
+        .unwrap_or_else(|_| "user".to_string());
+    let stored_daily: i64 = r.try_get("daily_requests_count").unwrap_or(0);
+    let stored_date: String = r.try_get("daily_reset_date").unwrap_or_default();
+    let daily_used = if stored_date == today {
+        stored_daily.max(0)
+    } else {
+        0
+    };
+    let is_unlimited = user_role == "admin";
+
     Ok(ApiKeyRecord {
         id: r.try_get("id")?,
         user_id: r.try_get("user_id")?,
@@ -1787,6 +1995,19 @@ fn map_api_key(r: &SqliteRow) -> Result<ApiKeyRecord, sqlx::Error> {
         key_value: r.try_get("key_value")?,
         status: r.try_get("status")?,
         requests_count: r.try_get("requests_count")?,
+        daily_requests_count: daily_used,
+        daily_limit: if is_unlimited {
+            None
+        } else {
+            Some(DAILY_API_KEY_LIMIT)
+        },
+        daily_remaining: if is_unlimited {
+            None
+        } else {
+            Some((DAILY_API_KEY_LIMIT - daily_used).max(0))
+        },
+        daily_reset_at: reset_at,
+        is_unlimited,
         created_at: r.try_get("created_at")?,
         last_used_at: r.try_get("last_used_at")?,
     })
@@ -2077,11 +2298,11 @@ fn canonical_endpoints() -> Vec<SeedEndpoint> {
             path: "/api/downloader/tiktok",
             category: "Downloader",
             summary: "TikTok Video & Photo Downloader (Query)",
-            description: "Mengambil metadata lengkap (likeCount, playCount, commentCount, shareCount, title, description, hashtags, locationCreated, suggestedWords) dan tautan unduhan langsung video/audio/foto TikTok melalui parameter query url.",
-            auth_required: false,
+            description: "Mengambil metadata lengkap (likeCount, playCount, commentCount, shareCount, title, description, hashtags, locationCreated, suggestedWords) dan tautan unduhan langsung video/audio/foto TikTok. Wajib API Key (limit 1000 request/hari, reset 00:00 WIB, tanpa akumulasi; Admin unlimited).",
+            auth_required: true,
             sample_response: "{\n  \"success\": true,\n  \"post_id\": \"7377496474835291410\",\n  \"data\": {\n    \"metadata\": {\n      \"stats\": { \"likeCount\": 66900, \"playCount\": 369900, \"commentCount\": 264, \"shareCount\": 2033 },\n      \"title\": \"\",\n      \"description\": \"...\",\n      \"hashtags\": [\"fyp\"],\n      \"locationCreated\": \"MY\",\n      \"suggestedWords\": []\n    },\n    \"download\": {\n      \"video\": [\"https://...\"],\n      \"audio\": \"https://...\"\n    }\n  },\n  \"timestamp\": \"2026-12-10T00:00:00Z\"\n}",
-            request_params: r#"[{"name":"url","in":"query","type":"string","required":true,"description":"URL postingan video atau foto TikTok (contoh: https://www.tiktok.com/@nemuririi/video/7377496474835291410)."}]"#,
-            request_headers: "[]",
+            request_params: r#"[{"name":"url","in":"query","type":"string","required":true,"description":"URL postingan video atau foto TikTok (contoh: https://www.tiktok.com/@nemuririi/video/7377496474835291410)."},{"name":"apikey","in":"query","type":"string","required":false,"description":"API Key Anda (opsional jika sudah dikirim via header Authorization: Bearer atau x-api-key)."}]"#,
+            request_headers: r#"[{"name":"Authorization","in":"header","type":"string","required":false,"description":"Bearer <API_KEY> (wajib salah satu dari Authorization, x-api-key, atau query ?apikey=)."},{"name":"x-api-key","in":"header","type":"string","required":false,"description":"API Key langsung pada header (alternatif dari Authorization Bearer atau ?apikey=)."}]"#,
             request_body: "",
         },
         SeedEndpoint {
@@ -2089,11 +2310,11 @@ fn canonical_endpoints() -> Vec<SeedEndpoint> {
             path: "/api/downloader/tiktok",
             category: "Downloader",
             summary: "TikTok Video & Photo Downloader (JSON Body)",
-            description: "Mengambil metadata lengkap dan tautan unduhan langsung video/audio/foto TikTok dengan mengirim URL TikTok melalui request body JSON.",
-            auth_required: false,
+            description: "Mengambil metadata lengkap dan tautan unduhan langsung video/audio/foto TikTok dengan mengirim URL TikTok melalui request body JSON. Wajib API Key (limit 1000 request/hari, reset 00:00 WIB, tanpa akumulasi; Admin unlimited).",
+            auth_required: true,
             sample_response: "{\n  \"success\": true,\n  \"post_id\": \"7377496474835291410\",\n  \"data\": {\n    \"metadata\": {\n      \"stats\": { \"likeCount\": 66900, \"playCount\": 369900, \"commentCount\": 264, \"shareCount\": 2033 },\n      \"title\": \"\",\n      \"description\": \"...\",\n      \"hashtags\": [\"fyp\"],\n      \"locationCreated\": \"MY\",\n      \"suggestedWords\": []\n    },\n    \"download\": {\n      \"video\": [\"https://...\"],\n      \"audio\": \"https://...\"\n    }\n  },\n  \"timestamp\": \"2026-12-10T00:00:00Z\"\n}",
-            request_params: "[]",
-            request_headers: r#"[{"name":"Content-Type","in":"header","type":"string","required":true,"description":"Harus bernilai application/json."}]"#,
+            request_params: r#"[{"name":"apikey","in":"query","type":"string","required":false,"description":"API Key Anda (opsional jika sudah dikirim via header Authorization: Bearer atau x-api-key)."}]"#,
+            request_headers: r#"[{"name":"Authorization","in":"header","type":"string","required":false,"description":"Bearer <API_KEY> (wajib salah satu dari Authorization, x-api-key, atau query ?apikey=)."},{"name":"x-api-key","in":"header","type":"string","required":false,"description":"API Key langsung pada header (alternatif dari Authorization Bearer atau ?apikey=)."},{"name":"Content-Type","in":"header","type":"string","required":true,"description":"Harus bernilai application/json."}]"#,
             request_body: "{\n  \"url\": \"https://www.tiktok.com/@nemuririi/video/7377496474835291410\"\n}",
         },
     ]
