@@ -1,0 +1,334 @@
+@import 'tailwindcss';
+
+@theme inline {
+	/* Core Obsidian-Crimson Semantic Tokens (shadcn-svelte compatible) */
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+
+	/* DxD Brand Tokens */
+	--color-obsidian: #0b0306;
+	--color-obsidian-main: #11050a;
+	--color-obsidian-sidebar: #15060c;
+	--color-obsidian-card: #14060c;
+	--color-obsidian-elevated: #1b0a11;
+	--color-crimson: #ff2b5e;
+	--color-crimson-mid: #e11d48;
+	--color-crimson-deep: #9f1239;
+
+	/* Typography */
+	--font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+		sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+	/* Radii */
+	--radius-sm: 0.5rem;
+	--radius-md: 0.75rem;
+	--radius-lg: 1rem;
+	--radius-xl: 1.25rem;
+}
+
+:root,
+.dark {
+	/* Legacy DxD Obsidian-Crimson Palette */
+	--bg-void: #0b0306;
+	--bg-main: #11050a;
+	--bg-sidebar: #15060c;
+	--bg-card: rgba(20, 6, 12, 0.88);
+	--bg-card-solid: #14060c;
+	--bg-input: rgba(22, 11, 16, 0.92);
+	--border-subtle: rgba(255, 42, 95, 0.16);
+	--border-card: rgba(255, 42, 95, 0.24);
+	--border-bright: rgba(255, 42, 95, 0.52);
+	--crimson: #ff2b5e;
+	--crimson-mid: #e11d48;
+	--crimson-deep: #9f1239;
+	--crimson-pill: linear-gradient(90deg, #b81945 0%, #68102a 100%);
+	--crimson-btn: linear-gradient(90deg, #ff2b5e 0%, #c81242 100%);
+	--text-primary: #ffffff;
+	--text-secondary: #dac6ce;
+	--text-muted: #9b808b;
+
+	/* shadcn-svelte Semantic Palette */
+	--background: #0b0306;
+	--foreground: #ffffff;
+	--card: #14060c;
+	--card-foreground: #ffffff;
+	--popover: #17080f;
+	--popover-foreground: #ffffff;
+	--primary: #ff2b5e;
+	--primary-foreground: #ffffff;
+	--secondary: #220c15;
+	--secondary-foreground: #f3e4ea;
+	--muted: #1b0a11;
+	--muted-foreground: #9b808b;
+	--accent: rgba(255, 43, 94, 0.14);
+	--accent-foreground: #ffffff;
+	--destructive: #e11d48;
+	--destructive-foreground: #ffffff;
+	--border: rgba(255, 42, 95, 0.22);
+	--input: rgba(255, 255, 255, 0.12);
+	--ring: #ff2b5e;
+}
+
+body.theme-crimson-bright {
+	--bg-void: #14070d;
+	--bg-main: #180810;
+	--bg-sidebar: #1d0912;
+	--bg-card: rgba(38, 14, 24, 0.9);
+	--border-card: rgba(255, 62, 112, 0.36);
+	--background: #14070d;
+	--card: #1d0912;
+}
+
+@layer base {
+	html,
+	body {
+		min-height: 100%;
+		background-color: var(--bg-void);
+		color: var(--text-primary);
+		font-family: var(--font-sans);
+		overflow-x: clip;
+		color-scheme: dark;
+	}
+
+	* {
+		border-color: var(--border);
+	}
+
+	/* Custom dark crimson scrollbars */
+	::-webkit-scrollbar {
+		width: 7px;
+		height: 7px;
+	}
+
+	::-webkit-scrollbar-track {
+		background: #100509;
+	}
+
+	::-webkit-scrollbar-thumb {
+		background: rgba(255, 43, 94, 0.34);
+		border-radius: 9999px;
+	}
+
+	::-webkit-scrollbar-thumb:hover {
+		background: rgba(255, 43, 94, 0.58);
+	}
+}
+
+/* DxD Glass & Neon Surface Utilities */
+.dxd-surface {
+	background:
+		radial-gradient(ellipse 65% 45% at 50% 0%, rgba(180, 18, 60, 0.22), transparent 68%),
+		radial-gradient(ellipse 40% 35% at 0% 100%, rgba(145, 16, 52, 0.16), transparent 70%),
+		radial-gradient(ellipse 40% 35% at 100% 100%, rgba(145, 16, 52, 0.14), transparent 70%),
+		var(--bg-void);
+}
+
+.dxd-card {
+	background: linear-gradient(180deg, rgba(31, 11, 19, 0.88) 0%, rgba(20, 6, 12, 0.94) 100%);
+	border: 1px solid var(--border-card);
+	box-shadow:
+		0 8px 28px rgba(0, 0, 0, 0.44),
+		inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.dxd-card-interactive {
+	transition:
+		border-color 0.2s ease,
+		transform 0.2s ease,
+		box-shadow 0.2s ease;
+}
+
+.dxd-card-interactive:hover {
+	border-color: var(--border-bright);
+	box-shadow:
+		0 10px 30px rgba(225, 29, 72, 0.18),
+		inset 0 1px 0 rgba(255, 255, 255, 0.06);
+	transform: translateY(-2px);
+}
+
+.dxd-btn-crimson {
+	background: var(--crimson-btn);
+	color: #ffffff;
+	box-shadow: 0 4px 18px rgba(255, 43, 94, 0.38);
+	transition:
+		filter 0.18s ease,
+		transform 0.15s ease,
+		box-shadow 0.18s ease;
+}
+
+.dxd-btn-crimson:hover:not(:disabled) {
+	filter: brightness(1.08);
+	box-shadow: 0 6px 24px rgba(255, 43, 94, 0.54);
+	transform: translateY(-1px);
+}
+
+.dxd-nav-pill-active {
+	background: linear-gradient(90deg, rgba(184, 25, 69, 0.84) 0%, rgba(104, 16, 42, 0.78) 100%);
+	border: 1px solid rgba(255, 43, 94, 0.42);
+	color: #ffffff;
+	box-shadow: 0 4px 16px rgba(225, 29, 72, 0.26);
+}
+
+.dxd-crimson-glow {
+	text-shadow: 0 0 24px rgba(255, 43, 94, 0.55);
+}
+
+.dxd-petal {
+	position: absolute;
+	width: 12px;
+	height: 7px;
+	border-radius: 80% 10% 80% 10%;
+	background: radial-gradient(circle at 30% 30%, #ff4d79, #9f1239);
+	opacity: 0.45;
+	pointer-events: none;
+	filter: blur(0.4px);
+}
+
+/* Markdown rendered content styling */
+.dxd-markdown {
+	color: #e2ced6;
+	line-height: 1.7;
+	font-size: 0.9375rem;
+}
+
+.dxd-markdown h1,
+.dxd-markdown h2,
+.dxd-markdown h3,
+.dxd-markdown h4 {
+	color: #ffffff;
+	font-weight: 700;
+	line-height: 1.3;
+	margin-top: 1.4em;
+	margin-bottom: 0.55em;
+}
+
+.dxd-markdown h1 {
+	font-size: 1.5rem;
+}
+
+.dxd-markdown h2 {
+	font-size: 1.25rem;
+	padding-bottom: 0.35rem;
+	border-bottom: 1px solid rgba(255, 43, 94, 0.18);
+}
+
+.dxd-markdown h3 {
+	font-size: 1.0625rem;
+	color: #fda4af;
+}
+
+.dxd-markdown h4 {
+	font-size: 0.95rem;
+}
+
+.dxd-markdown p {
+	margin-bottom: 0.85em;
+}
+
+.dxd-markdown ul,
+.dxd-markdown ol {
+	margin-bottom: 0.95em;
+	padding-left: 1.4rem;
+}
+
+.dxd-markdown ul {
+	list-style-type: disc;
+}
+
+.dxd-markdown ol {
+	list-style-type: decimal;
+}
+
+.dxd-markdown li {
+	margin-bottom: 0.32em;
+}
+
+.dxd-markdown li::marker {
+	color: #ff2b5e;
+}
+
+.dxd-markdown code {
+	font-family: var(--font-mono);
+	font-size: 0.84em;
+	background: rgba(255, 43, 94, 0.14);
+	color: #fda4af;
+	padding: 0.15em 0.42em;
+	border-radius: 0.375rem;
+	border: 1px solid rgba(255, 43, 94, 0.22);
+}
+
+.dxd-markdown pre {
+	background: #0d0408;
+	border: 1px solid rgba(255, 43, 94, 0.26);
+	border-radius: 0.75rem;
+	padding: 0.95rem 1.1rem;
+	overflow-x: auto;
+	margin: 1rem 0;
+}
+
+.dxd-markdown pre code {
+	background: transparent;
+	border: none;
+	padding: 0;
+	color: #f3e4ea;
+	font-size: 0.82rem;
+	line-height: 1.6;
+}
+
+.dxd-markdown a {
+	color: #ff5c85;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.dxd-markdown a:hover {
+	color: #fda4af;
+}
+
+.dxd-markdown hr {
+	border: none;
+	border-top: 1px solid rgba(255, 43, 94, 0.2);
+	margin: 1.35rem 0;
+}
+
+.dxd-markdown strong {
+	color: #ffffff;
+	font-weight: 700;
+}
+
+.dxd-markdown > *:first-child {
+	margin-top: 0;
+}
+
+.dxd-markdown > *:last-child {
+	margin-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}
