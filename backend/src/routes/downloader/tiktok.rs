@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::tiktok::scrape_tiktok_v2;
+use crate::tiktok::scrape_tiktok;
 use axum::{Json, Router, extract::Query, http::StatusCode, response::IntoResponse, routing::get};
 use chrono::Utc;
 use serde::Deserialize;
@@ -18,27 +18,26 @@ pub struct TikTokBody {
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new().route(
-        "/api/d/tiktok/v2",
-        get(tiktok_v2_get_handler).post(tiktok_v2_post_handler),
+        "/api/downloader/tiktok",
+        get(tiktok_get_handler).post(tiktok_post_handler),
     )
 }
 
-async fn tiktok_v2_get_handler(Query(query): Query<TikTokQuery>) -> impl IntoResponse {
-    run_tiktok_v2(query.url).await
+async fn tiktok_get_handler(Query(query): Query<TikTokQuery>) -> impl IntoResponse {
+    run_tiktok(query.url).await
 }
 
-async fn tiktok_v2_post_handler(Json(body): Json<TikTokBody>) -> impl IntoResponse {
-    run_tiktok_v2(body.url).await
+async fn tiktok_post_handler(Json(body): Json<TikTokBody>) -> impl IntoResponse {
+    run_tiktok(body.url).await
 }
 
-async fn run_tiktok_v2(url_opt: Option<String>) -> impl IntoResponse {
+async fn run_tiktok(url_opt: Option<String>) -> impl IntoResponse {
     let Some(raw_url) = url_opt else {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({
-                "status": false,
-                "error": "URL parameter is required",
-                "code": 400
+                "success": false,
+                "message": "Parameter url wajib diisi."
             })),
         );
     };
@@ -48,9 +47,8 @@ async fn run_tiktok_v2(url_opt: Option<String>) -> impl IntoResponse {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({
-                "status": false,
-                "error": "URL must be a non-empty string",
-                "code": 400
+                "success": false,
+                "message": "URL tidak boleh kosong."
             })),
         );
     }
@@ -59,20 +57,19 @@ async fn run_tiktok_v2(url_opt: Option<String>) -> impl IntoResponse {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({
-                "status": false,
-                "error": "URL exceeds maximum length of 1000 characters",
-                "code": 400
+                "success": false,
+                "message": "URL melebihi batas maksimal 1000 karakter."
             })),
         );
     }
 
-    match scrape_tiktok_v2(url).await {
+    match scrape_tiktok(url).await {
         Ok(res) => (
             StatusCode::OK,
             Json(json!({
-                "status": true,
+                "success": true,
+                "post_id": res.post_id,
                 "data": res.data,
-                "postId": res.post_id,
                 "timestamp": Utc::now().to_rfc3339()
             })),
         ),
@@ -85,9 +82,8 @@ async fn run_tiktok_v2(url_opt: Option<String>) -> impl IntoResponse {
             (
                 status,
                 Json(json!({
-                    "status": false,
-                    "error": err.message.unwrap_or(err.error),
-                    "code": status.as_u16()
+                    "success": false,
+                    "message": err.message.unwrap_or(err.error)
                 })),
             )
         }

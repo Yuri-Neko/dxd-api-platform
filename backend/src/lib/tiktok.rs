@@ -594,7 +594,7 @@ impl TikTokScraper {
         if !is_valid_tiktok_url(input) {
             return Err(TikTokScrapeError {
                 error: "invalid.url".to_string(),
-                message: Some("URL must be a valid TikTok http(s) URL".to_string()),
+                message: Some("URL harus berupa tautan TikTok http(s) yang valid.".to_string()),
             });
         }
 
@@ -644,13 +644,13 @@ impl TikTokScraper {
             .await
             .map_err(|e| TikTokScrapeError {
                 error: "fetch.fail".to_string(),
-                message: Some(format!("Failed to fetch TikTok page: {e}")),
+                message: Some(format!("Gagal mengambil halaman TikTok: {e}")),
             })?
             .text()
             .await
             .map_err(|e| TikTokScrapeError {
                 error: "fetch.fail".to_string(),
-                message: Some(format!("Failed to read TikTok HTML: {e}")),
+                message: Some(format!("Gagal membaca HTML TikTok: {e}")),
             })?;
 
         let (post_id, metadata) = Self::parse_rehydration_metadata(&html)?;
@@ -697,7 +697,7 @@ fn read_i64(val: Option<&Value>) -> i64 {
     }
 }
 
-pub async fn scrape_tiktok_v2(url: &str) -> Result<TikTokScrapeSuccess, TikTokScrapeError> {
+pub async fn scrape_tiktok(url: &str) -> Result<TikTokScrapeSuccess, TikTokScrapeError> {
     let scraper = TikTokScraper::new(false);
     scraper.scrape(url).await
 }

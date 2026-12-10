@@ -100,7 +100,7 @@ async fn log_api_requests(
         || path.starts_with("/api/profile")
         || path.starts_with("/api/docs/")
         || path.starts_with("/api/changelogs")
-        || path.starts_with("/api/d/"))
+        || path.starts_with("/api/downloader/"))
         && !path.starts_with("/api/admin/overview");
 
     let username = if should_log {

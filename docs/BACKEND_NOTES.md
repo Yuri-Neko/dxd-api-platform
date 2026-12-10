@@ -190,8 +190,8 @@ Auth legend:
 
 | Method | Path | Auth | Query / Body | Exact Response Shape |
 |---|---|---|---|---|
-| `GET` | `/api/d/tiktok/v2` | Public | Query: `?url=<TikTok URL>` | `200` `{ status: true, postId, data: { metadata: { stats: { likeCount, playCount, commentCount, shareCount }, title, description, hashtags, locationCreated, suggestedWords }, download: { video: string[], audio?: string, photo?: string[] } }, timestamp }`<br>`400`/`500` `{ status: false, error, code }` |
-| `POST` | `/api/d/tiktok/v2` | Public | Body: `{ url: "<TikTok URL>" }` | Same JSON shape as `GET /api/d/tiktok/v2` |
+| `GET` | `/api/downloader/tiktok` | Public | Query: `?url=<TikTok URL>` | `200` `{ success: true, post_id, data: { metadata: { stats: { likeCount, playCount, commentCount, shareCount }, title, description, hashtags, locationCreated, suggestedWords }, download: { video: string[], audio?: string, photo?: string[] } }, timestamp }`<br>`400`/`500` `{ success: false, message }` |
+| `POST` | `/api/downloader/tiktok` | Public | Body: `{ url: "<TikTok URL>" }` | Same JSON shape as `GET /api/downloader/tiktok` |
 
 ### 4.5 Admin Management (`routes/admin/`)
 
@@ -233,6 +233,7 @@ Logs real traffic to `request_logs` (with `status_code`, `duration_ms`, and exac
 - `/api/profile*`
 - `/api/docs/*`
 - `/api/changelogs*`
+- `/api/downloader/*`
 
 If `Authorization: Bearer <API_KEY>` is supplied and active, increments `api_keys.requests_count`, updates `last_used_at`, and attributes the log to the key owner's username; otherwise attributes to the active session user or `"guest"`.
 
