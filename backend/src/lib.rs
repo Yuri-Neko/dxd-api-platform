@@ -4,6 +4,8 @@ pub mod db;
 pub mod models;
 pub mod routes;
 pub mod system;
+#[path = "lib/tiktok.rs"]
+pub mod tiktok;
 
 use auth::{current_user, extract_bearer};
 use axum::{
@@ -97,7 +99,8 @@ async fn log_api_requests(
         || path.starts_with("/api/keys")
         || path.starts_with("/api/profile")
         || path.starts_with("/api/docs/")
-        || path.starts_with("/api/changelogs"))
+        || path.starts_with("/api/changelogs")
+        || path.starts_with("/api/d/"))
         && !path.starts_with("/api/admin/overview");
 
     let username = if should_log {

@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod auth;
 pub mod docs;
+pub mod downloader;
 pub mod other;
 pub mod pages;
 pub mod user;
@@ -19,5 +20,6 @@ pub fn build_router() -> Router<Arc<AppState>> {
         .merge(auth::router())
         .merge(user::router())
         .merge(docs::router())
+        .merge(downloader::router())
         .merge(admin::router())
 }

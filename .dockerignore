@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+data/
+screenshots/
+screenshots_preview.md
+backend/target/
+frontend/node_modules/
+frontend/.svelte-kit/
+frontend/build/
+docs/
+README.md
+*.zip

@@ -186,6 +186,13 @@ Auth legend:
 | `GET` | `/api/changelogs/{slug}` | Public | Path: `slug` (integer `id` OR version string e.g. `v1.0.0`) | `200` `{ success: true, data: ChangelogRecord }` (only if `status = 'published'`)<br>`404` `{ success: false, message: "Changelog tidak ditemukan." }` |
 | `GET` | `/api/changelogs/rss` | Public | — | `200` `application/rss+xml; charset=utf-8` XML feed (only `status = 'published'`) |
 
+### 4.4b Downloader (`routes/downloader/tiktok.rs` & `lib/tiktok.rs`)
+
+| Method | Path | Auth | Query / Body | Exact Response Shape |
+|---|---|---|---|---|
+| `GET` | `/api/d/tiktok/v2` | Public | Query: `?url=<TikTok URL>` | `200` `{ status: true, postId, data: { metadata: { stats: { likeCount, playCount, commentCount, shareCount }, title, description, hashtags, locationCreated, suggestedWords }, download: { video: string[], audio?: string, photo?: string[] } }, timestamp }`<br>`400`/`500` `{ status: false, error, code }` |
+| `POST` | `/api/d/tiktok/v2` | Public | Body: `{ url: "<TikTok URL>" }` | Same JSON shape as `GET /api/d/tiktok/v2` |
+
 ### 4.5 Admin Management (`routes/admin/`)
 
 | Method | Path | Auth | Query / Body | Exact Response Shape |

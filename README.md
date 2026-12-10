@@ -148,6 +148,21 @@ cargo build --release
 APP_ENV=production COOKIE_SECURE=true ./target/release/api-rust-stats
 ```
 
+### Deployment Menggunakan Docker
+
+Tersedia `Dockerfile` multi-stage (build SvelteKit + Rust `--release` ke image `debian:bookworm-slim` non-root) dan `docker-compose.yml` dengan volume persisten `./data:/app/data` serta healthcheck otomatis:
+
+```bash
+# Build & jalankan container di background (default port 19133)
+docker compose up -d --build
+
+# Lihat status & healthcheck container
+docker compose ps
+
+# Lihat log server
+docker compose logs -f dxd-api
+```
+
 ---
 
 ## Verifikasi & Pengujian

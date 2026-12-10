@@ -2072,6 +2072,30 @@ fn canonical_endpoints() -> Vec<SeedEndpoint> {
             request_headers: "[]",
             request_body: "",
         },
+        SeedEndpoint {
+            method: "GET",
+            path: "/api/d/tiktok/v2",
+            category: "Downloader",
+            summary: "TikTok Video & Photo Downloader v2 (Query)",
+            description: "Mengambil metadata lengkap (likeCount, playCount, commentCount, shareCount, title, description, hashtags, locationCreated, suggestedWords) dan tautan unduhan langsung video/audio/foto TikTok melalui parameter query url.",
+            auth_required: false,
+            sample_response: "{\n  \"status\": true,\n  \"postId\": \"7377496474835291410\",\n  \"data\": {\n    \"metadata\": {\n      \"stats\": { \"likeCount\": 66900, \"playCount\": 369900, \"commentCount\": 264, \"shareCount\": 2033 },\n      \"title\": \"\",\n      \"description\": \"...\",\n      \"hashtags\": [\"fyp\"],\n      \"locationCreated\": \"ID\",\n      \"suggestedWords\": []\n    },\n    \"download\": {\n      \"video\": [\"https://...\"],\n      \"audio\": \"https://...\"\n    }\n  },\n  \"timestamp\": \"2026-12-10T00:00:00Z\"\n}",
+            request_params: r#"[{"name":"url","in":"query","type":"string","required":true,"description":"URL postingan video atau foto TikTok (contoh: https://www.tiktok.com/@nemuririi/video/7377496474835291410)."}]"#,
+            request_headers: "[]",
+            request_body: "",
+        },
+        SeedEndpoint {
+            method: "POST",
+            path: "/api/d/tiktok/v2",
+            category: "Downloader",
+            summary: "TikTok Video & Photo Downloader v2 (JSON Body)",
+            description: "Mengambil metadata lengkap dan tautan unduhan langsung video/audio/foto TikTok dengan mengirim URL TikTok melalui request body JSON.",
+            auth_required: false,
+            sample_response: "{\n  \"status\": true,\n  \"postId\": \"7377496474835291410\",\n  \"data\": {\n    \"metadata\": {\n      \"stats\": { \"likeCount\": 66900, \"playCount\": 369900, \"commentCount\": 264, \"shareCount\": 2033 },\n      \"title\": \"\",\n      \"description\": \"...\",\n      \"hashtags\": [\"fyp\"],\n      \"locationCreated\": \"ID\",\n      \"suggestedWords\": []\n    },\n    \"download\": {\n      \"video\": [\"https://...\"],\n      \"audio\": \"https://...\"\n    }\n  },\n  \"timestamp\": \"2026-12-10T00:00:00Z\"\n}",
+            request_params: "[]",
+            request_headers: r#"[{"name":"Content-Type","in":"header","type":"string","required":true,"description":"Harus bernilai application/json."}]"#,
+            request_body: "{\n  \"url\": \"https://www.tiktok.com/@nemuririi/video/7377496474835291410\"\n}",
+        },
     ]
 }
 
