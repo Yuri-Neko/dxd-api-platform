@@ -186,7 +186,7 @@ Auth legend:
 | `GET` | `/api/changelogs/{slug}` | Public | Path: `slug` (integer `id` OR version string e.g. `v1.0.0`) | `200` `{ success: true, data: ChangelogRecord }` (only if `status = 'published'`)<br>`404` `{ success: false, message: "Changelog tidak ditemukan." }` |
 | `GET` | `/api/changelogs/rss` | Public | — | `200` `application/rss+xml; charset=utf-8` XML feed (only `status = 'published'`) |
 
-### 4.4b Downloader (`routes/downloader/tiktok.rs` & `lib/tiktok.rs`)
+### 4.4b Downloader (`routes/downloader/{douyin,tiktok}.rs` & `lib/{douyin,tiktok}.rs`)
 
 > **Wajib API Key + Kuota Harian**: Semua route di bawah `/api/downloader/*` dilindungi `require_api_key_middleware`. API Key dapat dikirim melalui salah satu dari:
 > 1. Header `Authorization: Bearer <API_KEY>`
@@ -197,7 +197,9 @@ Auth legend:
 
 | Method | Path | Auth | Query / Body | Exact Response Shape |
 |---|---|---|---|---|
-| `GET` | `/api/downloader/tiktok` | **API Key** | Query: `?url=<TikTok URL>` (+ optional `&apikey=`) | `200` `{ success: true, post_id, data: { metadata: { stats: { likeCount, playCount, commentCount, shareCount }, title, description, hashtags, locationCreated, suggestedWords }, download: { video: string[], audio?: string, photo?: string[] } }, timestamp }`<br>`401` / `429` / `400` / `500` `{ success: false, message, ... }` |
+| `GET` | `/api/downloader/douyin` | **API Key** | Query: `?url=<Douyin/TikTok URL>` (+ optional `&apikey=`) | `200` `{ success: true, data: { title, thumbnail, downloads: [{ quality, type, url }], video: string[], audio?: string }, timestamp }`<br>`401` / `429` / `400` / `500` `{ success: false, message, ... }` |
+| `POST` | `/api/downloader/douyin` | **API Key** | Body: `{ url: "<Douyin/TikTok URL>" }` | Same JSON shape as `GET /api/downloader/douyin` |
+| `GET` | `/api/downloader/tiktok` | **API Key** | Query: `?url=<TikTok URL>` (+ optional `&apikey=`) | `200` `{ success: true, data: { title, thumbnail, downloads: [{ quality, type, url }], video: string[], audio?: string }, timestamp }`<br>`401` / `429` / `400` / `500` `{ success: false, message, ... }` |
 | `POST` | `/api/downloader/tiktok` | **API Key** | Body: `{ url: "<TikTok URL>" }` | Same JSON shape as `GET /api/downloader/tiktok` |
 
 ### 4.5 Admin Management (`routes/admin/`)

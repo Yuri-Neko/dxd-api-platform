@@ -1,5 +1,5 @@
 use crate::AppState;
-use crate::tiktok::scrape_tiktok;
+use crate::tiktok::download_tiktok;
 use axum::{Json, Router, extract::Query, http::StatusCode, response::IntoResponse, routing::get};
 use chrono::Utc;
 use serde::Deserialize;
@@ -63,27 +63,26 @@ async fn run_tiktok(url_opt: Option<String>) -> impl IntoResponse {
         );
     }
 
-    match scrape_tiktok(url).await {
-        Ok(res) => (
+    match download_tiktok(url).await {
+        Ok(data) => (
             StatusCode::OK,
             Json(json!({
                 "success": true,
-                "post_id": res.post_id,
-                "data": res.data,
+                "data": data,
                 "timestamp": Utc::now().to_rfc3339()
             })),
         ),
         Err(err) => {
-            let status = if err.error == "invalid.url" {
-                StatusCode::BAD_REQUEST
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
+            let status = match err.code {
+                "invalid_url" => StatusCode::BAD_REQUEST,
+                "upstream_rate_limited" => StatusCode::TOO_MANY_REQUESTS,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
             };
             (
                 status,
                 Json(json!({
                     "success": false,
-                    "message": err.message.unwrap_or(err.error)
+                    "message": err.message
                 })),
             )
         }

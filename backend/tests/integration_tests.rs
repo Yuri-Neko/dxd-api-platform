@@ -1348,4 +1348,25 @@ async fn api_key_auth_daily_quota_reset_and_admin_unlimited() {
         resp_admin.headers().get("x-ratelimit-remaining").unwrap(),
         "unlimited"
     );
+
+    // 9. Douyin endpoint enforces the same API Key guard and URL validation
+    let (st, _, _) = send_json(&app, Method::GET, "/api/downloader/douyin", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    let req_douyin_invalid = Request::builder()
+        .method(Method::POST)
+        .uri("/api/downloader/douyin")
+        .header("x-api-key", &admin_key)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"url":"https://example.com/not-douyin"}"#))
+        .unwrap();
+    let resp_douyin_invalid = app.clone().oneshot(req_douyin_invalid).await.unwrap();
+    assert_eq!(resp_douyin_invalid.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        resp_douyin_invalid
+            .headers()
+            .get("x-ratelimit-limit")
+            .unwrap(),
+        "unlimited"
+    );
 }

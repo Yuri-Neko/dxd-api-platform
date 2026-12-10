@@ -1,6 +1,8 @@
 pub mod auth;
 pub mod config;
 pub mod db;
+#[path = "lib/douyin.rs"]
+pub mod douyin;
 pub mod models;
 pub mod routes;
 pub mod system;
